@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0
+
+- Moved to ikigai-core 0.5.7 (the core 0.5 cascade, ledger #4611); 0.5.7 turns clean reuse on
+  by default. Core's types are in this crate's API, so a consumer on core 0.4 cannot mix them
+  with this release: a minor bump. This crate does not use `Invocation::time_left`, the one
+  behavior change since core 0.4. No output text changes.
+- Tests run on ikigai-conformance 0.16.0, its release on core 0.5.7.
+
 ## 0.7.2
 
 - Optional arguments now refuse invalid values instead of silently selecting defaults; callers
