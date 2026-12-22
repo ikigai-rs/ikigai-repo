@@ -590,8 +590,20 @@ fn gh_pr_facade(
 ) -> impl ikigai_core::Endpoint {
     let body_roots = roots.clone();
     let endpoint = FnEndpoint::new(id, move |inv: &Invocation<'_>| {
-        let (args, want_json) = gh_pr_args(inv, sub, json_fields)?;
+        let (mut args, want_json) = gh_pr_args(inv, sub, json_fields)?;
         let dir = inv.optional_str("dir")?;
+        if id == "repo-pr-diff" {
+            enable_gh_diff_escapes(inv, &mut args, dir, &roots)?;
+            let output = run_output(inv, "gh", &args, dir, &roots)?;
+            return if output.status.success() {
+                Ok(Representation::new(
+                    ReprType::new("text/plain").with_param("charset", "utf-8"),
+                    output.stdout,
+                ))
+            } else {
+                Err(tool_failed("gh", &output))
+            };
+        }
         run(inv, "gh", &args, dir, &roots).map(if want_json { json } else { text })
     })
     .with_description({
@@ -639,6 +651,29 @@ fn gh_pr_facade(
             enabled: id == "repo-pr-diff",
         },
     }
+}
+
+// Probe local help before starting the diff so the streaming path never has to
+// retract bytes. Older gh versions omit the flag and receive the original argv.
+fn enable_gh_diff_escapes(
+    inv: &Invocation<'_>,
+    args: &mut Vec<String>,
+    dir: Option<&str>,
+    roots: &[PathBuf],
+) -> Result<()> {
+    let help = ["pr", "diff", "--help"].map(str::to_owned);
+    let output = run_output(inv, "gh", &help, dir, roots)?;
+    if !output.status.success() {
+        return Err(tool_failed("gh", &output));
+    }
+    if output
+        .stdout
+        .windows(b"--allow-escape-sequences".len())
+        .any(|w| w == b"--allow-escape-sequences")
+    {
+        args.push("--allow-escape-sequences".to_owned());
+    }
+    Ok(())
 }
 
 fn gh_pr_args(
@@ -1589,7 +1624,8 @@ fn bind(roots: Roots) -> EndpointSpace {
             gh_pr_facade(
                 "repo-pr-diff",
                 "PR diff",
-                "A pull request's unified diff (gh pr diff) — the raw change an explainer \
+                "A pull request's unified diff (gh pr diff); it may contain control bytes and \
+                 may not be valid UTF-8. The raw change an explainer \
                  or reviewer reads. Pair with urn:repo:pr:view as=application/json for the \
                  head sha the diff corresponds to.",
                 &["pr", "diff"],
