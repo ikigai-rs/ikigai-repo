@@ -20,8 +20,9 @@ All of it is in `src/lib.rs` unless named otherwise.
 
 - **git's and gh's own output, passed through**: `urn:repo:status` (`git status
   --porcelain=v1 -b`), `urn:repo:log` (`git log --oneline`), `urn:repo:branch`,
-  `urn:repo:pr:view`, `urn:repo:pr:diff` and `urn:repo:pr:checks`. The words, codes and layout
-  are git's and gh's. `urn:repo:show` passes on a file's bytes from a repository, unchanged and
+  `urn:repo:pr:view` and `urn:repo:pr:checks`. The words, codes and layout
+  are git's and gh's. `urn:repo:pr:diff` passes through raw diff bytes, which may contain
+  control bytes and may not be valid UTF-8; a host must handle them safely when presenting them. `urn:repo:show` passes on a file's bytes from a repository, unchanged and
   as `application/octet-stream`: they may not be text, and they are not this crate's words.
 - **Text faces this crate shapes**: `urn:repo:pr:list` (one PR per line, `number`, `title`,
   `state`, `branch`, `updated` separated by tabs, through a gh template), `urn:repo:pr:files`

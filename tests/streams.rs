@@ -142,8 +142,12 @@ fn pr_diff_body_matches_bytes_without_reaching_github() {
 [ "$CLICOLOR" = 0 ] || exit 11
 [ "$CLICOLOR_FORCE" = 0 ] || exit 12
 [ "${GH_FORCE_TTY+x}" != x ] || exit 13
-[ "$*" = 'pr diff 42 --repo owner/name' ] || exit 9
-printf 'diff --git a/file b/file\n+hello \377\n'
+case "$*" in
+  'pr diff --help') [ "$IKIGAI_REPO_DIFF_FIXTURE" = old ] || printf '%s\n' '--allow-escape-sequences'; exit 0 ;;
+  'pr diff 42 --repo owner/name --allow-escape-sequences') [ "$IKIGAI_REPO_DIFF_FIXTURE" != old ] || { printf '%s\n' 'unknown flag: --allow-escape-sequences' >&2; exit 1; }; printf 'diff --git a/file b/file\n+hello \033 \377\n'; exit 0 ;;
+  'pr diff 42 --repo owner/name') [ "$IKIGAI_REPO_DIFF_FIXTURE" != old ] || { printf 'diff --git a/file b/file\n+hello \033 \377\n'; exit 0; }; printf '%s\n' 'the diff contains terminal escape sequences; pass --allow-escape-sequences to output it anyway' >&2; exit 1 ;;
+esac
+exit 9
 "#,
         )
         .unwrap();
@@ -152,22 +156,24 @@ printf 'diff --git a/file b/file\n+hello \377\n'
         paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
         // Isolate PATH in a child test process: other tests cannot accidentally
         // use the fake gh, and this fixture never contacts GitHub.
-        let status = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "pr_diff_body_matches_bytes_without_reaching_github",
-                "--nocapture",
-            ])
-            .env(MARKER, "1")
-            .env("NO_COLOR", "")
-            .env("CLICOLOR", "1")
-            .env("CLICOLOR_FORCE", "1")
-            .env("GH_FORCE_TTY", "80")
-            .env("PATH", std::env::join_paths(paths).unwrap())
-            .status()
-            .unwrap();
+        for mode in ["new", "old"] {
+            let status = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "pr_diff_body_matches_bytes_without_reaching_github",
+                    "--nocapture",
+                ])
+                .env(MARKER, mode)
+                .env("NO_COLOR", "")
+                .env("CLICOLOR", "1")
+                .env("CLICOLOR_FORCE", "1")
+                .env("GH_FORCE_TTY", "80")
+                .env("PATH", std::env::join_paths(&paths).unwrap())
+                .status()
+                .unwrap();
+            assert!(status.success(), "{mode} gh fixture failed");
+        }
         std::fs::remove_dir_all(base).unwrap();
-        assert!(status.success());
         return;
     }
     let space = Arc::new(ikigai_repo::space());
@@ -184,5 +190,9 @@ printf 'diff --git a/file b/file\n+hello \377\n'
     let body = block_on(kernel.issue_body(request, &cap)).unwrap();
     assert!(matches!(body.bytes, Body::Once(_)));
     assert_eq!(body.repr_type, expected.repr_type);
+    assert_eq!(
+        expected.bytes,
+        b"diff --git a/file b/file\n+hello \x1b \xff\n"
+    );
     assert_eq!(block_on(body.bytes.collect(1000)).unwrap(), expected.bytes);
 }

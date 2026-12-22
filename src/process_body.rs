@@ -34,7 +34,8 @@ impl Endpoint for StreamingEndpoint {
                 ("git", args, json)
             }
             Kind::Pr { sub, enabled: true } => {
-                let (args, _) = gh_pr_args(inv, sub, None)?;
+                let (mut args, _) = gh_pr_args(inv, sub, None)?;
+                enable_gh_diff_escapes(inv, &mut args, inv.optional_str("dir")?, &self.roots)?;
                 ("gh", args, false)
             }
             _ => return self.inner.invoke_body(inv).await,
@@ -232,7 +233,11 @@ fn reader_body(reader: Reader) -> Body {
             let eof = raw.is_empty();
             let mut joined = std::mem::take(&mut reader.carry);
             joined.extend_from_slice(&raw);
-            let (chunk, carry) = lossy_chunk(joined, eof);
+            let (chunk, carry) = if reader.tool == "gh" {
+                (Bytes::from(joined), Vec::new())
+            } else {
+                lossy_chunk(joined, eof)
+            };
             reader.carry = carry;
             reader.passed += chunk.len() as u64;
             if reader.passed > reader.limit {

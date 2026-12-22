@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1
+
+- PR diffs preserve raw bytes and work with gh versions that require the escape-sequence flag,
+  while remaining compatible with older gh versions.
+
 ## 0.8.0
 
 - Moved to ikigai-core 0.5.7 (the core 0.5 cascade, ledger #4611); 0.5.7 turns clean reuse on
