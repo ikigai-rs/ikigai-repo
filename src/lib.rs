@@ -406,6 +406,10 @@ fn prepare_command(
         for name in TOKEN_ENV {
             command.env_remove(name);
         }
+        // Local reads must not retrieve missing promisor objects. Older Git
+        // versions ignore GIT_NO_LAZY_FETCH, so also disallow all transports.
+        command.env("GIT_NO_LAZY_FETCH", "1");
+        command.env("GIT_ALLOW_PROTOCOL", "none");
     }
     protect_config(&mut command);
     // Tool-generated presentation must stay plain even when the host forces color.
@@ -1163,8 +1167,6 @@ fn object_lookup(inv: &Invocation<'_>, roots: &[PathBuf]) -> Result<Representati
         let mut fixed = vec!["--no-replace-objects".to_string()];
         fixed.extend(args.iter().map(|a| a.to_string()));
         let mut command = prepare_command(inv, "git", &fixed, dir, roots)?;
-        // A local lookup must not fetch a promisor's missing objects.
-        command.env("GIT_NO_LAZY_FETCH", "1");
         let output = bounded_output(&mut command, "git")?;
         Ok::<_, Error>(output)
     };
@@ -2115,6 +2117,88 @@ mod tests {
                 cap,
             )
         }
+    }
+
+    #[test]
+    fn git_command_overrides_lazy_fetch_environment_only_for_git() {
+        use ikigai_core::Bindings;
+        let request = Request::new(Verb::Source, Iri::parse("urn:test:run").unwrap());
+        let bindings = Bindings::new();
+        let cap = Capability::root();
+        let inv = Invocation::detached(&request, &bindings, &cap);
+        for tool in ["git", "gh"] {
+            let command = prepare_command(&inv, tool, &[], None, &[]).unwrap();
+            let vars: std::collections::HashMap<_, _> = command.get_envs().collect();
+            for (key, value) in [("GIT_NO_LAZY_FETCH", "1"), ("GIT_ALLOW_PROTOCOL", "none")] {
+                let actual = vars.get(std::ffi::OsStr::new(key));
+                if tool == "git" {
+                    assert_eq!(actual, Some(&Some(std::ffi::OsStr::new(value))));
+                } else {
+                    assert_eq!(actual, None);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn partial_clone_show_does_not_fetch_missing_blob() {
+        let source = History::new("partial-clone");
+        source.commit("missing.txt", b"local content\n");
+        let blob = source.git(&["rev-parse", "HEAD:missing.txt"]);
+        source.git(&["config", "uploadpack.allowFilter", "true"]);
+        let url = format!("file://{}", source.repo.display());
+        let clone = source.root.join("partial");
+        let out = Command::new("git")
+            .args(["clone", "-q", "--filter=blob:none", "--no-checkout", &url])
+            .arg(&clone)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "clone: {out:?}");
+        let missing = || {
+            !Command::new("git")
+                .arg("-C")
+                .arg(&clone)
+                .env("GIT_NO_LAZY_FETCH", "1")
+                .env("GIT_ALLOW_PROTOCOL", "none")
+                .args(["cat-file", "-e", &blob])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        };
+        assert!(missing(), "fixture must omit the blob");
+        let result = source_under(
+            &[source.root.as_path()],
+            "urn:repo:show",
+            &[
+                ("dir", clone.to_str().unwrap()),
+                ("rev", "HEAD"),
+                ("path", "missing.txt"),
+            ],
+            &git_cap(),
+        );
+        assert!(result.is_err(), "missing blob must be refused: {result:?}");
+        assert!(missing(), "the read fetched the missing blob");
+
+        let plain = source.root.join("plain");
+        let out = Command::new("git")
+            .args(["clone", "-q", &url])
+            .arg(&plain)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "plain clone: {out:?}");
+        let answer = source_under(
+            &[source.root.as_path()],
+            "urn:repo:show",
+            &[
+                ("dir", plain.to_str().unwrap()),
+                ("rev", "HEAD"),
+                ("path", "missing.txt"),
+            ],
+            &git_cap(),
+        )
+        .unwrap();
+        assert_eq!(answer.bytes, b"local content\n");
     }
 
     #[test]

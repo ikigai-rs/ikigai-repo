@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Git reads never fetch missing promisor objects, including with Git versions older than 2.45.
+
 ## 0.8.1
 
 - PR diffs preserve raw bytes and work with gh versions that require the escape-sequence flag,
