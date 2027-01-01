@@ -59,8 +59,8 @@ Only retained reachable history is available: shallow clones, removed refs and
 unreferenced blobs can limit the answer. Paths are literal repository-relative
 UTF-8 strings; a non-UTF-8 path is refused rather than changed. The text face names
 each field and quotes the path as a JSON string, escaping control characters.
-Replacement refs are disabled for these reads, and missing promisor objects are
-not fetched.
+Replacement refs are disabled for object lookups. Every git read answers from local
+objects only; missing promisor objects are not fetched.
 
 Present object answers have no time expiry (`Expiry::Never`). They carry the
 `urn:repo:{repo}:object-history` thread: a host can cut it after fetching history,
